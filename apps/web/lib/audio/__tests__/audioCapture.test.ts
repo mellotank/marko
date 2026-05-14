@@ -54,6 +54,97 @@ describe('audioCapture', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
+  it('falls back to script processor capture when the audio worklet module cannot load', async () => {
+    const stop = vi.fn();
+    const sourceConnect = vi.fn();
+    const sourceDisconnect = vi.fn();
+    const processorConnect = vi.fn();
+    const processorDisconnect = vi.fn();
+    const sinkConnect = vi.fn();
+    const sinkDisconnect = vi.fn();
+    const addModuleError = new Error("Unable to load a worklet's module.");
+    const addModule = vi.fn().mockRejectedValue(addModuleError);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let scriptProcessor: {
+      onaudioprocess: ((event: AudioProcessingEvent) => void) | null;
+      connect: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+    } | null = null;
+
+    const getUserMedia = vi.fn().mockResolvedValue({
+      getTracks: () => [{ stop }]
+    });
+    const callbacks: AudioCaptureCallbacks = {
+      onChunk: vi.fn(),
+      onLevel: vi.fn(),
+      onStateChange: vi.fn()
+    };
+
+    class MockAudioContext {
+      audioWorklet = { addModule };
+      destination = {};
+      createMediaStreamSource = vi.fn(() => ({ connect: sourceConnect, disconnect: sourceDisconnect }));
+      createScriptProcessor = vi.fn(() => {
+        scriptProcessor = {
+          onaudioprocess: null,
+          connect: processorConnect,
+          disconnect: processorDisconnect
+        };
+        return scriptProcessor;
+      });
+      createGain = vi.fn(() => ({
+        gain: { value: 1 },
+        connect: sinkConnect,
+        disconnect: sinkDisconnect
+      }));
+      resume = vi.fn();
+      suspend = vi.fn();
+      close = vi.fn();
+    }
+
+    Object.defineProperty(globalThis, 'AudioContext', {
+      configurable: true,
+      value: MockAudioContext
+    });
+    setMediaDevices({ getUserMedia });
+
+    const controller = await createAudioCapture({ deviceId: 'mic-1' }, callbacks);
+
+    expect(addModule).toHaveBeenCalledWith('/audioWorkletProcessor.js');
+    expect(warn).toHaveBeenCalledWith(
+      '[audio-capture] audio_worklet_unavailable_using_script_processor',
+      { error: addModuleError }
+    );
+    expect(sourceConnect).toHaveBeenCalledWith(scriptProcessor);
+    expect(processorConnect).toHaveBeenCalledOnce();
+    expect(sinkConnect).toHaveBeenCalledOnce();
+    expect(callbacks.onStateChange).not.toHaveBeenCalledWith('error', expect.anything());
+
+    const samples = new Float32Array(960).fill(0.5);
+    scriptProcessor?.onaudioprocess?.({
+      inputBuffer: {
+        numberOfChannels: 1,
+        getChannelData: () => samples
+      }
+    } as AudioProcessingEvent);
+
+    expect(callbacks.onChunk).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sampleRate: 16000,
+        channelCount: 1,
+        sampleCount: 960
+      })
+    );
+    expect(callbacks.onLevel).toHaveBeenCalledWith(50);
+
+    controller.dispose();
+
+    expect(processorDisconnect).toHaveBeenCalledOnce();
+    expect(sinkDisconnect).toHaveBeenCalledOnce();
+    expect(sourceDisconnect).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
   it('reports permission-denied errors through the capture state callback', async () => {
     const permissionDenied = { name: 'NotAllowedError' };
     const getUserMedia = vi.fn().mockRejectedValue(permissionDenied);

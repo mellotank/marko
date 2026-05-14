@@ -63,30 +63,12 @@ export async function createAudioCapture(
     });
 
     audioContext = new AudioContext({ sampleRate: 16000 });
-    await audioContext.audioWorklet.addModule('/audioWorkletProcessor.js');
 
     const source = audioContext.createMediaStreamSource(stream);
-    const processorNode = new AudioWorkletNode(audioContext, 'audio-processor');
+    const processor = await createAudioProcessor(audioContext, callbacks);
 
-    processorNode.port.onmessage = (event: MessageEvent<AudioProcessorChunkMessage>) => {
-      if (event.data.type !== 'chunk') return;
-
-      const data = event.data.int16Data ?? event.data.data;
-      if (!data) return;
-
-      const chunk: PCMChunk = {
-        sampleRate: 16000,
-        channelCount: 1,
-        sampleCount: 960,
-        data,
-        timestamp: event.data.timestamp ?? performance.now()
-      };
-
-      callbacks.onChunk(chunk);
-      callbacks.onLevel(calculateRmsLevel(data));
-    };
-
-    source.connect(processorNode);
+    source.connect(processor.input);
+    processor.connect();
 
     return {
       start(): void {
@@ -96,8 +78,7 @@ export async function createAudioCapture(
         void audioContext?.suspend();
       },
       dispose(): void {
-        processorNode.port.onmessage = null;
-        processorNode.disconnect();
+        processor.dispose();
         source.disconnect();
         stream?.getTracks().forEach((track) => track.stop());
         void audioContext?.close();
@@ -111,6 +92,118 @@ export async function createAudioCapture(
     callbacks.onStateChange('error', message);
     throw error;
   }
+}
+
+interface AudioProcessorConnection {
+  input: AudioNode;
+  connect(): void;
+  dispose(): void;
+}
+
+async function createAudioProcessor(
+  audioContext: AudioContext,
+  callbacks: AudioCaptureCallbacks
+): Promise<AudioProcessorConnection> {
+  try {
+    await audioContext.audioWorklet.addModule('/audioWorkletProcessor.js');
+
+    const processorNode = new AudioWorkletNode(audioContext, 'audio-processor');
+    const silentSink = createSilentSink(audioContext);
+
+    processorNode.port.onmessage = (event: MessageEvent<AudioProcessorChunkMessage>) => {
+      if (event.data.type !== 'chunk') return;
+
+      const data = event.data.int16Data ?? event.data.data;
+      if (!data) return;
+
+      emitPcmChunk(data, event.data.timestamp ?? performance.now(), callbacks);
+    };
+
+    return {
+      input: processorNode,
+      connect(): void {
+        processorNode.connect(silentSink);
+        silentSink.connect(audioContext.destination);
+      },
+      dispose(): void {
+        processorNode.port.onmessage = null;
+        processorNode.disconnect();
+        silentSink.disconnect();
+      }
+    };
+  } catch (error) {
+    console.warn('[audio-capture] audio_worklet_unavailable_using_script_processor', { error });
+    return createScriptProcessorAudioProcessor(audioContext, callbacks);
+  }
+}
+
+function createScriptProcessorAudioProcessor(
+  audioContext: AudioContext,
+  callbacks: AudioCaptureCallbacks
+): AudioProcessorConnection {
+  const processorNode = audioContext.createScriptProcessor(4096, 1, 1);
+  const silentSink = createSilentSink(audioContext);
+  const buffer = new Float32Array(960);
+  let bufferIndex = 0;
+
+  processorNode.onaudioprocess = (event) => {
+    const inputBuffer = event.inputBuffer;
+    const channel0 = inputBuffer.getChannelData(0);
+    const channel1 = inputBuffer.numberOfChannels > 1 ? inputBuffer.getChannelData(1) : null;
+
+    for (let i = 0; i < channel0.length; i += 1) {
+      buffer[bufferIndex] = channel1 ? (channel0[i] + channel1[i]) / 2 : channel0[i];
+      bufferIndex += 1;
+
+      if (bufferIndex === buffer.length) {
+        emitPcmChunk(float32ToInt16(buffer), performance.now(), callbacks);
+        bufferIndex = 0;
+      }
+    }
+  };
+
+  return {
+    input: processorNode,
+    connect(): void {
+      processorNode.connect(silentSink);
+      silentSink.connect(audioContext.destination);
+    },
+    dispose(): void {
+      processorNode.onaudioprocess = null;
+      processorNode.disconnect();
+      silentSink.disconnect();
+    }
+  };
+}
+
+function createSilentSink(audioContext: AudioContext): GainNode {
+  const sink = audioContext.createGain();
+  sink.gain.value = 0;
+  return sink;
+}
+
+function float32ToInt16(samples: Float32Array): Int16Array {
+  const int16 = new Int16Array(samples.length);
+
+  for (let i = 0; i < samples.length; i += 1) {
+    const sample = Math.max(-1, Math.min(1, samples[i]));
+    int16[i] = sample < 0 ? sample * 32768 : sample * 32767;
+  }
+
+  return int16;
+}
+
+function emitPcmChunk(data: Int16Array, timestamp: number, callbacks: AudioCaptureCallbacks): void {
+  const chunk: PCMChunk = {
+    sampleRate: 16000,
+    channelCount: 1,
+    sampleCount: 960,
+    data,
+    timestamp
+  };
+
+  callbacks.onChunk(chunk);
+  callbacks.onLevel(calculateRmsLevel(data));
 }
 
 function calculateRmsLevel(samples: Int16Array): number {

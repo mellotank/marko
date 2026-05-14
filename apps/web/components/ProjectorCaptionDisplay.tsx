@@ -1,3 +1,5 @@
+import React from 'react';
+
 export interface ProjectorCaptionDisplayProps {
   captions: string[];
   showFallback: boolean;
