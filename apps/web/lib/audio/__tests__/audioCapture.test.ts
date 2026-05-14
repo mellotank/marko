@@ -54,6 +54,94 @@ describe('audioCapture', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
+
+  it('uses audio worklet capture when the worklet module loads', async () => {
+    const stop = vi.fn();
+    const sourceConnect = vi.fn();
+    const sourceDisconnect = vi.fn();
+    const processorConnect = vi.fn();
+    const processorDisconnect = vi.fn();
+    const sinkConnect = vi.fn();
+    const sinkDisconnect = vi.fn();
+    const addModule = vi.fn().mockResolvedValue(undefined);
+    let workletNode: {
+      port: { onmessage: ((event: MessageEvent) => void) | null };
+      connect: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+    } | null = null;
+
+    const getUserMedia = vi.fn().mockResolvedValue({
+      getTracks: () => [{ stop }]
+    });
+    const callbacks: AudioCaptureCallbacks = {
+      onChunk: vi.fn(),
+      onLevel: vi.fn(),
+      onStateChange: vi.fn()
+    };
+
+    class MockAudioContext {
+      audioWorklet = { addModule };
+      destination = {};
+      createMediaStreamSource = vi.fn(() => ({ connect: sourceConnect, disconnect: sourceDisconnect }));
+      createGain = vi.fn(() => ({
+        gain: { value: 1 },
+        connect: sinkConnect,
+        disconnect: sinkDisconnect
+      }));
+      resume = vi.fn();
+      suspend = vi.fn();
+      close = vi.fn();
+    }
+
+    const AudioWorkletNodeMock = vi.fn(function () {
+      workletNode = {
+        port: { onmessage: null },
+        connect: processorConnect,
+        disconnect: processorDisconnect
+      };
+      return workletNode;
+    });
+
+    Object.defineProperty(globalThis, 'AudioContext', {
+      configurable: true,
+      value: MockAudioContext
+    });
+    Object.defineProperty(globalThis, 'AudioWorkletNode', {
+      configurable: true,
+      value: AudioWorkletNodeMock
+    });
+    setMediaDevices({ getUserMedia });
+
+    const controller = await createAudioCapture({ deviceId: 'mic-1' }, callbacks);
+
+    expect(addModule).toHaveBeenCalledWith('/audioWorkletProcessor.js');
+    expect(AudioWorkletNodeMock).toHaveBeenCalledWith(expect.any(MockAudioContext), 'audio-processor');
+    expect(sourceConnect).toHaveBeenCalledWith(workletNode);
+    expect(processorConnect).toHaveBeenCalledOnce();
+    expect(sinkConnect).toHaveBeenCalledOnce();
+
+    const data = new Int16Array(960).fill(16384);
+    workletNode?.port.onmessage?.({
+      data: { type: 'chunk', int16Data: data, timestamp: 123 }
+    } as MessageEvent);
+
+    expect(callbacks.onChunk).toHaveBeenCalledWith({
+      sampleRate: 16000,
+      channelCount: 1,
+      sampleCount: 960,
+      data,
+      timestamp: 123
+    });
+    expect(callbacks.onLevel).toHaveBeenCalledWith(50);
+
+    controller.dispose();
+
+    expect(processorDisconnect).toHaveBeenCalledOnce();
+    expect(sinkDisconnect).toHaveBeenCalledOnce();
+    expect(sourceDisconnect).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
   it('falls back to script processor capture when the audio worklet module cannot load', async () => {
     const stop = vi.fn();
     const sourceConnect = vi.fn();
@@ -216,5 +304,5 @@ describe('audioCapture', () => {
   });
 });
 
-// AudioContext and AudioWorklet integration require a real browser audio graph.
-// These jsdom unit tests intentionally cover deterministic device enumeration and permission-denied behavior only.
+// Full browser audio graph behavior still requires manual browser verification.
+// These jsdom tests cover deterministic constraints, permission handling, and processor wiring.
