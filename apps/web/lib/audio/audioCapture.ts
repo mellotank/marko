@@ -1,7 +1,7 @@
 import type { CaptureState, PCMChunk } from '@/types/audio';
 
 export interface AudioCaptureConfig {
-  deviceId: string;
+  deviceId: string | null;
 }
 
 export interface AudioCaptureCallbacks {
@@ -40,12 +40,17 @@ export async function createAudioCapture(
   let audioContext: AudioContext | null = null;
 
   try {
+    const audioConstraints: MediaTrackConstraints = {
+      channelCount: 1,
+      sampleRate: 16000
+    };
+
+    if (config.deviceId) {
+      audioConstraints.deviceId = { exact: config.deviceId };
+    }
+
     stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        deviceId: { exact: config.deviceId },
-        channelCount: 1,
-        sampleRate: 16000
-      }
+      audio: audioConstraints
     });
 
     audioContext = new AudioContext({ sampleRate: 16000 });

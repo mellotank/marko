@@ -67,6 +67,48 @@ describe('audioCapture', () => {
     expect(callbacks.onChunk).not.toHaveBeenCalled();
     expect(callbacks.onLevel).not.toHaveBeenCalled();
   });
+
+  it('requests the default microphone when the browser has not exposed a device id yet', async () => {
+    const captureError = new Error('No microphone available');
+    const getUserMedia = vi.fn().mockRejectedValue(captureError);
+    const callbacks: AudioCaptureCallbacks = {
+      onChunk: vi.fn(),
+      onLevel: vi.fn(),
+      onStateChange: vi.fn()
+    };
+
+    setMediaDevices({ getUserMedia });
+
+    await expect(createAudioCapture({ deviceId: null }, callbacks)).rejects.toBe(captureError);
+
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: {
+        channelCount: 1,
+        sampleRate: 16000
+      }
+    });
+  });
+
+  it('requests the default microphone when enumerateDevices returns an empty device id', async () => {
+    const captureError = new Error('No microphone available');
+    const getUserMedia = vi.fn().mockRejectedValue(captureError);
+    const callbacks: AudioCaptureCallbacks = {
+      onChunk: vi.fn(),
+      onLevel: vi.fn(),
+      onStateChange: vi.fn()
+    };
+
+    setMediaDevices({ getUserMedia });
+
+    await expect(createAudioCapture({ deviceId: '' }, callbacks)).rejects.toBe(captureError);
+
+    expect(getUserMedia).toHaveBeenCalledWith({
+      audio: {
+        channelCount: 1,
+        sampleRate: 16000
+      }
+    });
+  });
 });
 
 // AudioContext and AudioWorklet integration require a real browser audio graph.

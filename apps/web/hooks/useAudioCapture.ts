@@ -86,10 +86,9 @@ export function useAudioCapture(): UseAudioCaptureResult {
 
   const startCapture = useCallback(async () => {
     const deviceId = selectedDeviceIdRef.current;
-    if (!deviceId) {
-      transitionCaptureState('error', 'Select an audio input device before starting capture.');
-      return;
-    }
+    // Some browsers hide microphone device IDs until after a getUserMedia grant.
+    // A null/empty selection should therefore request the default microphone instead
+    // of blocking capture before the permission prompt can appear.
 
     captureRef.current?.dispose();
     captureRef.current = null;
