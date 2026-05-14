@@ -34,11 +34,23 @@ describe('operator UI components', () => {
     );
 
     expect(screen.getByRole('option', { name: 'USB Audio Interface' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Unknown device' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Device unknown' })).toBeTruthy();
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'unknown' } });
 
     expect(onSelect).toHaveBeenCalledWith('unknown');
+  });
+
+  it('truncates long device ids when unlabeled devices expose an id', () => {
+    render(
+      <DeviceSelector
+        devices={[createAudioDevice({ deviceId: 'abcdef1234567890zyxwvuts', label: '' })]}
+        selectedDeviceId="abcdef1234567890zyxwvuts"
+        onSelect={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('option', { name: 'Device abcdef12…zyxwvuts' })).toBeTruthy();
   });
 
   it('shows a disabled no-device option when no inputs are available', () => {

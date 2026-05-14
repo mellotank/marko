@@ -32,6 +32,15 @@ export async function enumerateAudioDevices(): Promise<MediaDeviceInfo[]> {
   return devices.filter((device) => device.kind === 'audioinput');
 }
 
+export async function requestAudioInputPermission(): Promise<void> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error('Microphone capture is not supported in this browser.');
+  }
+
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  stream.getTracks().forEach((track) => track.stop());
+}
+
 export async function createAudioCapture(
   config: AudioCaptureConfig,
   callbacks: AudioCaptureCallbacks

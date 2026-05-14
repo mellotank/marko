@@ -37,6 +37,7 @@ export default function OperatorPage() {
     selectedDeviceId,
     inputLevel,
     selectDevice,
+    requestPermission,
     startCapture,
     stopCapture,
     registerChunkHandler
@@ -101,6 +102,7 @@ export default function OperatorPage() {
   const isCapturing = captureState === 'capturing';
   const startDisabled = glossaryText === null || captureState === 'requesting_permission' || captureState === 'error';
   const controlsDisabled = isCapturing ? false : startDisabled;
+  const permissionDisabled = isCapturing || captureState === 'requesting_permission';
 
   const handleSessionControl = async () => {
     if (isCapturing) {
@@ -152,6 +154,24 @@ export default function OperatorPage() {
           onSelect={selectDevice}
           disabled={isCapturing || captureState === 'requesting_permission'}
         />
+
+        <button
+          type="button"
+          onClick={() => void requestPermission()}
+          disabled={permissionDisabled}
+          style={{
+            border: '1px solid #2563eb',
+            borderRadius: '0.75rem',
+            background: permissionDisabled ? '#f1f5f9' : '#eff6ff',
+            color: permissionDisabled ? '#94a3b8' : '#1d4ed8',
+            cursor: permissionDisabled ? 'not-allowed' : 'pointer',
+            fontSize: '0.95rem',
+            fontWeight: 700,
+            padding: '0.75rem 1rem'
+          }}
+        >
+          Grant microphone access
+        </button>
 
         <GlossaryEditor onGlossaryChange={setGlossaryText} />
 

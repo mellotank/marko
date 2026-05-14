@@ -5,6 +5,7 @@ import type { CaptureState, PCMChunk } from '@/types/audio';
 import {
   createAudioCapture,
   enumerateAudioDevices,
+  requestAudioInputPermission,
   type AudioCaptureController
 } from '@/lib/audio/audioCapture';
 
@@ -14,6 +15,7 @@ export interface UseAudioCaptureResult {
   selectedDeviceId: string | null;
   inputLevel: number;
   selectDevice(id: string): void;
+  requestPermission(): Promise<void>;
   startCapture(): Promise<void>;
   stopCapture(): void;
   registerChunkHandler(handler: (chunk: PCMChunk) => void): () => void;
@@ -84,6 +86,21 @@ export function useAudioCapture(): UseAudioCaptureResult {
     }
   }, [transitionCaptureState]);
 
+  const requestPermission = useCallback(async () => {
+    transitionCaptureState('requesting_permission');
+
+    try {
+      await requestAudioInputPermission();
+      await refreshDevices();
+      if (captureStateRef.current === 'requesting_permission') {
+        transitionCaptureState('ready');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to request microphone access.';
+      transitionCaptureState('error', message);
+    }
+  }, [refreshDevices, transitionCaptureState]);
+
   const startCapture = useCallback(async () => {
     const deviceId = selectedDeviceIdRef.current;
     // Some browsers hide microphone device IDs until after a getUserMedia grant.
@@ -138,6 +155,7 @@ export function useAudioCapture(): UseAudioCaptureResult {
     selectedDeviceId,
     inputLevel,
     selectDevice,
+    requestPermission,
     startCapture,
     stopCapture,
     registerChunkHandler

@@ -1,5 +1,23 @@
 import React from 'react';
 
+const DEVICE_ID_PREVIEW_LENGTH = 8;
+
+function formatDeviceLabel(device: MediaDeviceInfo): string {
+  if (device.label) {
+    return device.label;
+  }
+
+  if (!device.deviceId) {
+    return 'Unlabeled audio input';
+  }
+
+  if (device.deviceId.length <= DEVICE_ID_PREVIEW_LENGTH * 2) {
+    return `Device ${device.deviceId}`;
+  }
+
+  return `Device ${device.deviceId.slice(0, DEVICE_ID_PREVIEW_LENGTH)}…${device.deviceId.slice(-DEVICE_ID_PREVIEW_LENGTH)}`;
+}
+
 interface DeviceSelectorProps {
   devices: MediaDeviceInfo[];
   selectedDeviceId: string | null;
@@ -32,7 +50,7 @@ export function DeviceSelector({ devices, selectedDeviceId, onSelect, disabled =
         ) : (
           devices.map((device) => (
             <option key={device.deviceId} value={device.deviceId}>
-              {device.label || 'Unknown device'}
+              {formatDeviceLabel(device)}
             </option>
           ))
         )}

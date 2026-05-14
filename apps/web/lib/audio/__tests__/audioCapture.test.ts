@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAudioCapture, enumerateAudioDevices } from '../audioCapture';
+import { createAudioCapture, enumerateAudioDevices, requestAudioInputPermission } from '../audioCapture';
 import type { AudioCaptureCallbacks } from '../audioCapture';
 
 function mediaDevice(overrides: Partial<MediaDeviceInfo>): MediaDeviceInfo {
@@ -38,6 +38,20 @@ describe('audioCapture', () => {
       { deviceId: 'mic-2', kind: 'audioinput' }
     ]);
     expect(enumerateDevices).toHaveBeenCalledOnce();
+  });
+
+  it('proactively requests microphone permission and releases the temporary stream', async () => {
+    const stop = vi.fn();
+    const getUserMedia = vi.fn().mockResolvedValue({
+      getTracks: () => [{ stop }]
+    });
+
+    setMediaDevices({ getUserMedia });
+
+    await requestAudioInputPermission();
+
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it('reports permission-denied errors through the capture state callback', async () => {
