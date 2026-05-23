@@ -1,5 +1,6 @@
 import 'dotenv/config';
 
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
 
 import { WebSocketServer, type RawData } from 'ws';
@@ -114,14 +115,49 @@ export function createRelayHandlers(
   }
 }
 
+export function handleRelayHttpRequest(req: IncomingMessage, res: ServerResponse): void {
+  const path = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`).pathname;
+  const method = req.method ?? 'GET';
+
+  if ((method === 'GET' || method === 'HEAD') && (path === '/' || path === '/healthz')) {
+    const body = [
+      'Marko Bravo relay is running.',
+      '',
+      'This port accepts WebSocket connections:',
+      '- speaker: /speaker',
+      '- subscribers/projector: /',
+    ].join('\n');
+
+    res.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
+      'Cache-Control': 'no-store',
+    });
+
+    if (method === 'HEAD') {
+      res.end();
+      return;
+    }
+
+    res.end(body);
+    return;
+  }
+
+  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('Not Found');
+}
+
 function startRelayServer(): void {
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
   const sessionManager = new SessionManager();
-  const wss = new WebSocketServer({ port });
+  const httpServer = createServer(handleRelayHttpRequest);
+  const wss = new WebSocketServer({ server: httpServer });
 
   createRelayHandlers(wss, sessionManager);
 
-  console.info(`[relay] listening on port ${port}`);
+  httpServer.listen(port, () => {
+    console.info(`[relay] listening on port ${port}`);
+  });
 }
 
 function providerConfigFromStartMessage(message: StartControlMessage): ProviderConfig {
