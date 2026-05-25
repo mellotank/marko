@@ -1,13 +1,38 @@
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import WebSocket, { WebSocketServer, type RawData } from 'ws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
-import { createRelayHandlers } from './server.js';
+import { createRelayHandlers, handleRelayHttpRequest } from './server.js';
 import { SessionManager } from './sessionManager.js';
 import type { CaptionEvent, ProviderConfig } from './types.js';
 import type { LiveTranslationProvider } from './providers/LiveTranslationProvider.js';
+
+
+describe('handleRelayHttpRequest', () => {
+  it('serves a helpful response for browser health checks on the relay port', async () => {
+    const server = createServer(handleRelayHttpRequest);
+    await listenOnEphemeralPort(server);
+
+    try {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        throw new Error('Expected HTTP server to listen on an address object');
+      }
+
+      const response = await fetch(`http://127.0.0.1:${(address as AddressInfo).port}/`);
+      const body = await response.text();
+
+      expect(response.status).toBe(200);
+      expect(body).toContain('Marko Bravo relay is running.');
+      expect(body).toContain('speaker: /speaker');
+    } finally {
+      await closeHttpServer(server);
+    }
+  });
+});
 
 describe('createRelayHandlers', () => {
   let wss: WebSocketServer;
@@ -233,6 +258,31 @@ function rawDataToString(data: RawData): string {
   }
 
   return Buffer.from(data).toString('utf8');
+}
+
+function listenOnEphemeralPort(server: Server): Promise<void> {
+  if (server.listening) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1');
+  });
+}
+
+function closeHttpServer(server: Server): Promise<void> {
+  return new Promise((resolve, reject) => {
+    server.close((error) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+
+      resolve();
+    });
+  });
 }
 
 function waitForServerListening(wss: WebSocketServer): Promise<void> {
